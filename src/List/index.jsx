@@ -1,63 +1,108 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const some = (values, matches) => {
-    if (!values?.length) {
+    const len = values?.length;
+    if (!len) {
         return false;
     }
-    for (let i = 0; i < values.length; i++) {
+    for (let i = 0; i < len; i++) {
         const value = values[i];
-        if (matches(value)) {
+        if (value && matches(value)) {
             return true;
         }
     }
     return false;
 }
 const someReverse = (values, matches) => {
-    if (!values?.length) {
+    const len = values?.length;
+    if (!len) {
         return false;
     }
-    for (let i = values.length - 1; i >= 0; i--) {
+    for (let i = len - 1; i >= 0; i--) {
         const value = values[i];
-        if (matches(value)) {
+        if (value && matches(value)) {
             return true;
         }
     }
     return false;
 }
-const Item = ({ data, renderRow }) => {
-    return <>
-        {renderRow({ element: data })}
-    </>
-}
-function List({ data, renderRow, rowHeight = 40 }) {
+const Item = memo(({ data, renderRow }) => {
+    return renderRow({ element: data });
+})
+function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder }) {
     const refScroll = useRef();
     const refCenter = useRef();
     const refTop = useRef();
     const refBottom = useRef();
+    const refFrameId = useRef();
+
     const [target, setTarget] = useState({
-        index: 0,
-        top: 0,
-        bottom: rowHeight * (data.length - 1)
+        index: targetIndex,
+        top: targetIndex * rowHeight,
+        bottom: rowHeight * (data.length - targetIndex - 1)
     });
+    const [containerHeight, setContainerHeight] = useState(600);
     const [isScrolling, setIsScrolling] = useState(false);
     const timeoutRef = useRef(null);
 
     const cnt = data.length;
-    const cntElements = 10;
+
+    const cntElements = useMemo(() => {
+        return Math.ceil(containerHeight / rowHeight) + 3;
+    }, [rowHeight, containerHeight]);
+
+    useEffect(() => {
+        if (!refScroll.current) return;
+
+        const resizeObserver = new ResizeObserver((entries) => {
+            setContainerHeight(entries[0].contentRect.height);
+        });
+        resizeObserver.observe(refScroll.current);
+
+        return () => resizeObserver.disconnect();
+    }, []);
+
+    //прыжок к выбранному индексу
+    useEffect(() => {
+        if (typeof targetIndex === 'number') {
+            requestAnimationFrame(() => {
+                refScroll.current.scrollTop = targetIndex * rowHeight
+            });
+        }
+    }, [targetIndex, rowHeight]);
+
+    const updateTarget = useCallback((newIndex, deltaTop, deltaBottom) => {
+        setTarget(prev => {
+            let index = prev.index + newIndex;
+            let top = prev.top + deltaTop;
+            let bottom = prev.bottom + deltaBottom;
+
+            // Клэмпинг
+            if (index <= 0) {
+                return { index: 0, top: 0, bottom: rowHeight * (cnt - 1) };
+            }
+            if (index >= cnt - 1) {
+                return { index: cnt - 1, top: rowHeight * (cnt - 1), bottom: 0 };
+            }
+
+            return { index, top, bottom };
+        });
+    }, [cnt, rowHeight]);
+
     const autoScroll = useCallback(() => {
-        const rectScroll = refScroll.current.getBoundingClientRect();
+        if (!refCenter.current || !refTop.current || !refBottom.current) return;
         const rect = refCenter.current.getBoundingClientRect();
         //скролл в низ, ищем элемент, который по центру
-        if (rectScroll.height / 2 > rect.top + rect.height) {
+        if (rect.top + rect.height < 0) {
             let i = 1;
             let top = rect.height;
-            const delta = rectScroll.height / 2 - rect.top;
+            const delta = - rect.top;
             const flg = some(refBottom.current.children, (div) => {
                 const h = div.offsetHeight;
                 if (delta > top + h) {
                     i++;
                     top += h;
-                    return false
+                    return false;
                 }
                 else {
                     return true;
@@ -68,25 +113,12 @@ function List({ data, renderRow, rowHeight = 40 }) {
                 i += _i;
                 top += _i * rowHeight;
             }
-            setTarget((t) => {
-                if (t.index + i >= data.length - 1) {
-                    return {
-                        index: data.length - 1,
-                        top: rowHeight * (data.length - 1),
-                        bottom: 0
-                    }
-                }
-                return {
-                    index: t.index + i,
-                    top: t.top + top,
-                    bottom: t.bottom - i * rowHeight
-                }
-            });
+            updateTarget(i, top, - i * rowHeight);
         }
-        else if (rectScroll.height / 2 < rect.top) {
+        else if (rect.top > 0) {
             let i = 0;
             let top = 0;
-            const delta = rectScroll.height / 2 - rect.top;
+            const delta = -rect.top;
             const flg = someReverse(refTop.current.children, (div) => {
                 const h = div.offsetHeight;
                 i--;
@@ -103,33 +135,52 @@ function List({ data, renderRow, rowHeight = 40 }) {
                 i -= _i;
                 top -= _i * rowHeight;
             }
-            setTarget((t) => {
-                if (t.index + i <= 0) {
-                    return {
-                        index: 0,
-                        top: 0,
-                        bottom: rowHeight * (data.length - 1)
-                    }
-                }
-                return {
-                    index: t.index + i,
-                    top: t.top + top,
-                    bottom: t.bottom - i * rowHeight
-                }
-            });
+            updateTarget(i, top, -i * rowHeight);
         }
-    }, [refScroll, refCenter, refTop, refBottom]);
+    }, [refCenter, refTop, rowHeight, refBottom, updateTarget]);
 
-    const isFirstOrLast = target.index === 0 || target.index === data.length - 1;
+    const autoScrollFrame = useCallback(() => {
+        if (refFrameId.current) {
+            cancelAnimationFrame(refFrameId.current);
+        }
+        refFrameId.current = requestAnimationFrame(autoScroll);
+    }, [refFrameId, autoScroll]);
 
     useEffect(() => {
-        if (data.length && !isScrolling && isFirstOrLast) {
+        return () => {
+            if (refFrameId.current) {
+                cancelAnimationFrame(refFrameId.current);
+            }
+        };
+    }, []);
+    //перерасчет если фокус на элементе в конце
+    const isMastRecalcIndex = !isScrolling && target.index === data.length - 1;
+    useEffect(() => {
+        if (isMastRecalcIndex) {
             const st = setTimeout(() => {
-                requestAnimationFrame(autoScroll)
+                autoScrollFrame()
             }, 100);
             return () => clearTimeout(st);
         }
-    }, [data, isFirstOrLast, refScroll, isScrolling, autoScroll]);
+    }, [isMastRecalcIndex, autoScrollFrame]);
+
+    const isMastCheck = refScroll.current && (refScroll.current.scrollTop < 200);
+    useEffect(() => {
+        if (isMastCheck) {
+            const parentHeight = refTop.current.parentElement.offsetHeight;
+            const height = refTop.current.offsetHeight;
+            const delta = Math.max(target.index - cntElements, 0) * rowHeight;
+            const overflow = height + delta - parentHeight;
+            if (parentHeight < height) {
+                setTarget(t => ({
+                    ...t,
+                    top: t.top + overflow
+                }))
+                requestAnimationFrame(() => refScroll.current.scrollTop += overflow);
+            }
+        }
+
+    }, [isMastCheck, rowHeight, cntElements, target.index]);
 
     const onScroll = useCallback((e) => {
         clearTimeout(timeoutRef.current);
@@ -138,66 +189,82 @@ function List({ data, renderRow, rowHeight = 40 }) {
         timeoutRef.current = setTimeout(() => {
             setIsScrolling(false);
         }, 150);
+        autoScrollFrame();
+    }, [autoScrollFrame]);
 
-        requestAnimationFrame(autoScroll);
-
-    }, [autoScroll]);
+    const visibleTopItems = data.slice(
+        Math.max(0, target.index - cntElements),
+        target.index
+    );
+    const visibleBottomItems = data.slice(
+        target.index + 1,
+        target.index + 1 + cntElements
+    );
+    const showTopSpacer = target.index > cntElements;
+    const showBottomSpacer = target.index + cntElements < cnt;
 
     return <div
         ref={refScroll}
         onScroll={onScroll}
-        style={{ height: 600, width: 200, overflowY: 'auto', scrollBehavior: 'smooth' }}>
-        <div
-            style={{
-                height: target.top,
-                width: '100%',
-                position: 'relative',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'flex-end',
-                minHeight: 'fit-content',
-                ...target.index <= cntElements && { maxHeight: 'fit-content' }
-            }}>
-            {target.index > cntElements && <div style={{ height: rowHeight, width: '100%' }} />}
-            <div
-                ref={refTop}
-                style={{
-                    width: '100%',
-                    position: 'sticky',
-                    bottom: 0
-                }}>
-                {data.slice(Math.max(0, target.index - cntElements), target.index)
-                    .map(l => <Item
-                        key={l.id}
-                        data={l}
-                        renderRow={renderRow} />)}
-            </div>
-        </div>
-        <div ref={refCenter} >
-            <Item
-                key={data[target.index].id}
-                data={data[target.index]}
-                renderRow={renderRow} />
-        </div>
-        <div style={{
-            height: target.bottom,
+        style={{
+            height: '100%',
             width: '100%',
-            position: 'relative'
+            overflowY: 'auto',
+            overflowX: 'hidden',
         }}>
-            <div
-                ref={refBottom}
-                style={{
+        {cnt
+            ? <>
+                <div
+                    style={{
+                        height: target.top,
+                        width: '100%',
+                        position: 'relative',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'flex-end',
+                        ...target.index <= cntElements && { maxHeight: 'fit-content' }
+                    }}>
+                    {showTopSpacer && <div style={{ height: rowHeight, width: '100%' }} />}
+                    <div
+                        ref={refTop}
+                        style={{
+                            width: '100%',
+                            position: 'sticky',
+                            bottom: 0
+                        }}>
+                        {visibleTopItems.map(l => <Item
+                            key={l.id}
+                            data={l}
+                            renderRow={renderRow} />)}
+                    </div>
+                </div>
+                <div ref={refCenter} style={{ backgroundColor: 'gray' }}>
+                    {data[target.index] && <Item
+                        key={data[target.index].id}
+                        data={data[target.index]}
+                        renderRow={renderRow} />}
+                </div>
+                <div style={{
+                    height: target.bottom,
                     width: '100%',
-                    position: 'sticky',
-                    top: 0
+                    position: 'relative'
                 }}>
-                {data.slice(target.index + 1, target.index + 1 + cntElements).map(l => <Item
-                    key={l.id}
-                    data={l}
-                    renderRow={renderRow} />)}
-            </div>
-            {target.index + cntElements < cnt && <div style={{ height: rowHeight, width: '100%' }} />}
-        </div>
+                    <div
+                        ref={refBottom}
+                        style={{
+                            width: '100%',
+                            position: 'sticky',
+                            top: -2 * rowHeight
+                        }}>
+                        {visibleBottomItems.map(l => <Item
+                            key={l.id}
+                            data={l}
+                            renderRow={renderRow} />)}
+                    </div>
+                    {showBottomSpacer && <div style={{ height: rowHeight, width: '100%' }} />}
+                </div>
+            </>
+            : <div>{placeholder}</div>}
     </div>
 }
 export default List;
