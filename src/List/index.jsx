@@ -27,19 +27,36 @@ const someReverse = (values, matches) => {
     return false;
 }
 const Item = memo(({ data, renderRow }) => {
-    return renderRow({ element: data });
+    return renderRow({
+        element: data,
+    });
 })
-function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder }) {
+function List({
+    data,
+    renderRow,
+    rowHeight = 50,
+    fieldKey = 'id',
+    targetKey,
+    placeholder = 'Нет данных'
+}) {
     const refScroll = useRef();
     const refCenter = useRef();
     const refTop = useRef();
     const refBottom = useRef();
     const refFrameId = useRef();
 
+    const targetIndex = useMemo(() => {
+        if (targetKey === undefined) {
+            return undefined;
+        }
+        const index = data.findIndex(l => l[fieldKey] === targetKey);
+        return index >= 0 ? index : undefined;
+    }, [fieldKey, targetKey, data]);
+
     const [target, setTarget] = useState({
-        index: targetIndex,
-        top: targetIndex * rowHeight,
-        bottom: rowHeight * (data.length - targetIndex - 1)
+        index: targetIndex || 0,
+        top: (targetIndex || 0) * rowHeight,
+        bottom: rowHeight * (data.length - (targetIndex || 0) - 1)
     });
     const [containerHeight, setContainerHeight] = useState(600);
     const [isScrolling, setIsScrolling] = useState(false);
@@ -65,11 +82,16 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
     //прыжок к выбранному индексу
     useEffect(() => {
         if (typeof targetIndex === 'number') {
+            setTarget({
+                index: targetIndex,
+                top: targetIndex * rowHeight,
+                bottom: rowHeight * (cnt - targetIndex - 1)
+            });
             requestAnimationFrame(() => {
-                refScroll.current.scrollTop = targetIndex * rowHeight
+                refScroll.current.scrollTop = targetIndex * rowHeight;
             });
         }
-    }, [targetIndex, rowHeight]);
+    }, [targetIndex, cnt, rowHeight]);
 
     const updateTarget = useCallback((newIndex, deltaTop, deltaBottom) => {
         setTarget(prev => {
@@ -166,7 +188,7 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
 
     const isMastCheck = refScroll.current && (refScroll.current.scrollTop < 200);
     useEffect(() => {
-        if (isMastCheck) {
+        if (isMastCheck && refTop.current) {
             const parentHeight = refTop.current.parentElement.offsetHeight;
             const height = refTop.current.offsetHeight;
             const delta = Math.max(target.index - cntElements, 0) * rowHeight;
@@ -176,7 +198,7 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
                     ...t,
                     top: t.top + overflow
                 }))
-                requestAnimationFrame(() => refScroll.current.scrollTop += overflow);
+                // requestAnimationFrame(() => refScroll.current.scrollTop += overflow);
             }
         }
 
@@ -191,6 +213,20 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
         }, 150);
         autoScrollFrame();
     }, [autoScrollFrame]);
+
+    const stickyIdexes = useMemo(() => {
+        const res = [];
+        data.forEach((l, i) => {
+            if (l.sticky) {
+                res.push(i);
+            }
+        });
+        return res;
+    }, [data]);
+
+    const lastStickyIndex = useMemo(() => {
+        return stickyIdexes.findLast(i => i <= target.index);
+    }, [stickyIdexes, target.index]);
 
     const visibleTopItems = data.slice(
         Math.max(0, target.index - cntElements),
@@ -212,6 +248,18 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
             overflowY: 'auto',
             overflowX: 'hidden',
         }}>
+        {data[lastStickyIndex] && <div style={{
+            height: 0,
+            width: '100%',
+            position: 'sticky',
+            zIndex: 2,
+            top: 0
+        }}>
+            <Item
+                key={data[lastStickyIndex][fieldKey]}
+                data={data[lastStickyIndex]}
+                renderRow={renderRow} />
+        </div>}
         {cnt
             ? <>
                 <div
@@ -233,18 +281,19 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
                             bottom: 0
                         }}>
                         {visibleTopItems.map(l => <Item
-                            key={l.id}
+                            key={l[fieldKey]}
                             data={l}
                             renderRow={renderRow} />)}
                     </div>
                 </div>
-                <div ref={refCenter} style={{ backgroundColor: 'gray' }}>
+                <div ref={refCenter}>
                     {data[target.index] && <Item
-                        key={data[target.index].id}
+                        key={data[target.index][fieldKey]}
                         data={data[target.index]}
                         renderRow={renderRow} />}
                 </div>
                 <div style={{
+                    zIndex: data[target.index + 1]?.sticky ? 2 : 1,
                     height: target.bottom,
                     width: '100%',
                     position: 'relative'
@@ -257,7 +306,7 @@ function List({ data, renderRow, rowHeight = 50, targetIndex = 2, placeholder })
                             top: -2 * rowHeight
                         }}>
                         {visibleBottomItems.map(l => <Item
-                            key={l.id}
+                            key={l[fieldKey]}
                             data={l}
                             renderRow={renderRow} />)}
                     </div>

@@ -3,26 +3,38 @@ import List from './List';
 import './App.css'
 
 const DATA = []
-for (let i = 0; i < 1000; i++) {
+for (let i = 0; i < 10000; i++) {
   DATA.push({
     id: i,
     text: 'Number ' + i,
-    height: 50 + Math.round(Math.random()) * 30
+    sticky: !(i % 10),
+    // height: 50,
+    height: 50 + Math.round(3 * Math.random()) * 30
   })
 }
 const renderRow = ({ element }) => {
-  return <div style={{ width: '100%', height: element.height }}>{element.text}</div>
+  return <div style={{
+    position: 'relative',
+    width: '100%',
+    height: element.height,
+    backgroundColor: '#000',
+    boxSizing: 'border-box',
+    border: '1px solid #fff'
+  }}>{element.text}</div>
 }
 function App() {
-  const [count, setCount] = useState(0)
-
+  const [data, setData] = useState(DATA);
+  const [targetKey, setTargetIndex] = useState(0);
+  window.setTargetIndex = setTargetIndex;
+  window.setData = setData;
   return (
-    <>
+    <div style={{ height: '100vh', width: '100%' }} >
       <List
-        data={DATA}
+        targetKey={targetKey}
+        data={data}
         renderRow={renderRow}
       />
-    </>
+    </div>
   )
 }
 
