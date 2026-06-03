@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import List from './List';
+import List from 'list-sticky';
 import './App.css'
 
 const DATA = []
